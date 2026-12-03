@@ -18,12 +18,43 @@ function modal(html){panel.innerHTML=html;if(!dlg.open)dlg.showModal();}
 function shareUrl(link){const u=new URL(base);u.searchParams.set('r',link.id);return u.href;}
 function book(id){return state.books.find(b=>b.id===id);}
 function linkCard(l){const clicks=state.visits.filter(v=>v.link===l.id).reduce((a,v)=>a+v.clicks,0);return card(l.label||book(l.book)?.title||'Partner link','<p>'+escape(book(l.book)?.title)+' · '+clicks+' recent visits</p><div class="tools">'+btn('Copy link','copy',shareUrl(l))+btn('Copy caption','copy','Affiliate · Explore '+(book(l.book)?.title||'this ebook')+' at BOOKIVO. Use '+state.code+' for 5% off. '+shareUrl(l))+btn('Share','share',shareUrl(l))+btn('Preview buyer page','preview',l.book)+'</div>');}
-function auth(){app.innerHTML='<section class="hero"><div><small>BOOKIVO PARTNERS</small><h1>Share a book worth opening.</h1><p>Give your readers 5% off. Earn 20% on eligible ebook sales and unlock 40% after 20 sales.</p></div><div class="covers"><img src="assets/cookbook-cover.webp" alt="Bachelor 99 Survival Cookbook"><img src="assets/toolkit-cover.webp" alt="The AI Toolkit"></div></section><form class="card login" id="email"><h2>Join or sign in</h2>'+input('Email address','email','email','autocomplete="email"')+'<button class="primary">Send email code</button></form>';}
+function bookDisplay() {
+  return `<figure class="book-display" aria-label="Featured BOOKIVO ebooks">
+    <div class="jacket toolkit"><img src="assets/toolkit-cover.webp" alt="The AI Toolkit"></div>
+    <div class="jacket cookbook"><img src="assets/cookbook-cover.webp" alt="Bachelor Survival Cookbook"></div>
+    <figcaption>From the BOOKIVO catalogue</figcaption>
+  </figure>`;
+}
+function auth() {
+  const signingIn = location.hash === '#signin';
+  document.body.dataset.screen = signingIn ? 'signin' : 'landing';
+  app.innerHTML = signingIn ? `<div class="auth-wrap">
+    <form id="email" class="login">
+      <a class="back" href="#">← Back to Partners</a>
+      <h1>Partner sign-in</h1>
+      <p>Enter your email to join or return to your workspace.</p>
+      ${input('Email address','email','email','autocomplete="email" placeholder="you@example.com"')}
+      <button class="primary">Send email code</button>
+    </form></div>` : `<section class="opening">
+      <div class="opening-copy"><h1>Books worth<br><em>sharing.</em></h1>
+      <p>Recommend BOOKIVO ebooks to your readers. Give them 5% off and earn from every qualifying sale.</p>
+      <a class="button primary" href="#signin">Join BOOKIVO Partners <span aria-hidden="true">↗</span></a></div>
+      ${bookDisplay()}
+    </section><section class="programme" aria-label="How partner earnings work">
+      <div><strong>20%</strong><p>Starting commission on eligible ebooks priced above ₹80.</p></div>
+      <div><strong>40%</strong><p>Ambassador commission after your first 20 qualifying sales.</p></div>
+      <div><strong>₹500</strong><p>Minimum UPI withdrawal. Gift cards start at ₹100.</p></div>
+    </section>`;
+  document.querySelector('#enter').hidden = signingIn;
+}
+window.addEventListener('hashchange', () => {
+  if (!user && ['landing','signin'].includes(document.body.dataset.screen)) auth();
+});
 async function refresh(){state=await portal('home');render();}
-function render(){nav.hidden=!state.joined;$('#signout').hidden=false;
+function render(){document.body.dataset.screen=state.joined?'workspace':'enroll';$('#enter').hidden=true;nav.hidden=!state.joined;$('#signout').hidden=false;
 if(!state.joined){app.innerHTML=card('Become a BOOKIVO Scout','<p>Activate your partner profile for '+escape(user.email)+'. Your earnings have their own wallet.</p><form id="join">'+terms+agree+'<button class="primary">'+(state.reader?'Upgrade to BOOKIVO Partners':'Create partner account')+'</button></form>');return;}
 const w=state.wallet;
-nav.innerHTML=['Home','Links','Sales','Wallet'].map(t=>'<button data-act="tab" data-value="'+t+'" aria-current="'+(tab===t)+'">'+t+'</button>').join('');
+nav.innerHTML=['Home','Links','Sales','Wallet'].map(t=>'<button data-act="tab" data-value="'+t+'" aria-current="'+(tab===t)+'"><span class="nav-icon" aria-hidden="true">'+({Home:"⌂",Links:"↗",Sales:"▥",Wallet:"▤"}[t])+'</span>'+t+'</button>').join('');
 if(tab==='Home'){
 const recent=state.sales.filter(s=>Date.parse(s.paid)>=Date.now()-days*864e5),since=new Date(Date.now()-(days-1)*864e5).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
 app.innerHTML='<section class="hero"><div><small>BOOKIVO '+(state.count>=20?'AMBASSADOR':'SCOUT')+'</small><h1>Your partner dashboard</h1><p>'+state.rate+'% commission · '+state.count+' confirmed orders</p><progress max="20" value="'+Math.min(20,state.count)+'"></progress><p>'+(state.count>=20?'Ambassador unlocked':(20-state.count)+' sales to Ambassador')+'</p>'+btn(state.links.length?'Create link':'Create my first link','create')+'</div><div class="covers"><img src="assets/cookbook-cover.webp" alt=""><img src="assets/toolkit-cover.webp" alt=""></div></section><div class="grid">'+metric('Available earnings',rupee(w.available))+metric('Pending',rupee(w.pending))+metric('Confirmed sales',state.count)+'</div>'+card('Performance','<div class="tools">'+btn('7 days','period',7)+btn('30 days','period',30)+'</div><p>Last '+days+' days · '+state.visits.filter(v=>v.day>=since).reduce((a,v)=>a+v.clicks,0)+' link visits · '+recent.length+' confirmed orders</p>'+btn('View earnings','tab','Wallet'))+'<div class="grid">'+state.books.map(b=>card(b.title,rupee(b.price/100)+' · '+(b.price>8000?'Earn '+rupee(Math.ceil(b.price*state.rate/10000))+' per single-book order':'Outside the commission programme'))).join('')+'</div>';
@@ -45,7 +76,7 @@ document.oninput=e=>{if(e.target.name==='boost'){checkedBoost='';e.target.form.t
 let pay;
 document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target,v=Object.fromEntries(new FormData(f)),button=f.querySelector('button:not([type=button])');if(button)button.disabled=true;
 try{let result;
-if(f.id==='email'){email=v.email.trim();result=await client.auth.signInWithOtp({email});if(result.error)throw result.error;f.outerHTML='<form class="card login" id="otp"><h2>Check your email</h2><p>Enter the code sent to '+escape(email)+'.</p>'+input('Email code','otp','text','inputmode="numeric" autocomplete="one-time-code"')+'<button>Verify & continue</button></form>';}
+if(f.id==='email'){email=v.email.trim();result=await client.auth.signInWithOtp({email});if(result.error)throw result.error;f.outerHTML='<form class="login" id="otp"><a class="back" href="#">← Back to Partners</a><h2>Check your email</h2><p>Enter the code sent to '+escape(email)+'.</p>'+input('Email code','otp','text','inputmode="numeric" autocomplete="one-time-code"')+'<button>Verify & continue</button></form>';}
 if(f.id==='otp'){result=await client.auth.verifyOtp({email,token:v.otp,type:'email'});if(result.error)throw result.error;user=result.data.user;await refresh();}
 if(f.id==='join'){state=await portal('join',{terms:'v1'});render();}
 if(f.id==='link'){if(v.boost.trim()!==checkedBoost)throw Error('Check your boost before accepting the terms');state=await portal('link',{...v,terms:'v1'});dlg.close();tab='Links';render();toast('Link created');}
